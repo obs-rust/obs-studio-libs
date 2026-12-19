@@ -47,8 +47,8 @@ For Linux, `os_version` is the glibc floor: the oldest glibc the libraries run o
 
 ## Tools
 
-- **qt6**: Qt 6. Linux has qtbase, qtsvg and qtwayland; Windows and macOS have
-  obs-deps' Qt set. Each archive's contents are a Qt install prefix (`lib/`,
+- **qt6**: Qt 6. Default Linux builds have qtbase, qtsvg and qtwayland;
+  Windows and macOS have obs-deps' Qt set. Each archive's contents are a Qt install prefix (`lib/`,
   `include/`, `plugins/`, `lib/cmake/Qt6*`). Qt's CMake packages are
   relocatable, so the prefix can be extracted anywhere.
 
@@ -79,3 +79,22 @@ not an enclosing `ffmpeg/` directory. The packer enforces the glibc 2.28 floor.
 This initial producer does not publish releases or update the `assets` catalog;
 compare its output with the existing release before publishing or moving a
 consumer. Use a fresh label for a rebuild; never replace published bytes.
+
+### Experimental Qt WebEngine build (Linux)
+
+The **Qt 6** workflow can build Qt and Qt WebEngine in a single glibc 2.28
+prefix. Dispatch with `platforms=linux`, `webengine=true` and a label such as
+`webengine-test`. The variant uploads a workflow artifact only; it does not
+modify the release or the `assets` catalog. The default Qt build does not
+include WebEngine.
+
+To build locally with Docker, from the repository root:
+
+```sh
+QT_WEBENGINE=1 bash recipes/linux/ci-build.sh build qt6 6.11.1 webengine-test .
+```
+
+Use the complete Qt prefix for runtime testing; do not mix its Qt libraries
+or its WebEngine process and resources with another Qt build. Before pinning
+an artifact in the AppImage, verify that a WebEngine view renders local HTML
+without host Qt libraries or sandbox overrides.

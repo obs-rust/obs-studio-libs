@@ -5,7 +5,7 @@
 # Only the toolchain lives in the image. The tools are built by
 # `bosn run --task linux` into /opt/obs-deps/<tool>, which bosn.toml mounts from
 # the host's out/ directory, so the results land on the host directly.
-FROM quay.io/pypa/manylinux_2_28_x86_64@sha256:4131ddd7acb9c6c966af02fe7e71edc51e078c2d41f475966697676430bfa2ae
+FROM quay.io/pypa/manylinux_2_28_x86_64@sha256:4131ddd7acb9c6c966af02fe7e71edc51e078c2d41f475966697676430bfa2ae AS linux-base
 
 RUN dnf install -y --setopt=install_weak_deps=False \
         nasm which file perl-IPC-Cmd perl-Time-Piece \
@@ -22,3 +22,27 @@ RUN dnf install -y --setopt=install_weak_deps=False \
 RUN /opt/python/cp312-cp312/bin/pip install --no-cache-dir ninja==1.11.1.4 meson==1.5.2 \
  && ln -sf /opt/python/cp312-cp312/bin/ninja /usr/local/bin/ninja \
  && ln -sf /opt/python/cp312-cp312/bin/meson /usr/local/bin/meson
+
+# Opt-in variant for QT_WEBENGINE=1 (obs-rust/obs-studio-libs#33): only the extra
+# development dependencies qtwebengine needs. Node is build-only (gn/ninja host
+# tooling and Chromium's build scripts); html5lib is required by Chromium's build.
+FROM linux-base AS qt-webengine
+
+RUN dnf install -y --setopt=install_weak_deps=False \
+        gperf bison flex nss-devel libzstd-devel alsa-lib-devel \
+        libXcomposite-devel libXcursor-devel libXdamage-devel libXrandr-devel \
+        libXtst-devel libxkbfile-devel \
+ && dnf clean all
+
+RUN curl -fsSLo /tmp/node.tar.xz https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-x64.tar.xz \
+ && echo "d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2  /tmp/node.tar.xz" | sha256sum -c - \
+ && mkdir -p /opt/webengine-node \
+ && tar -xJf /tmp/node.tar.xz -C /opt/webengine-node --strip-components=1 \
+ && rm /tmp/node.tar.xz \
+ && /opt/python/cp312-cp312/bin/pip install --no-cache-dir html5lib==1.1 \
+ && /opt/webengine-node/bin/node --version
+
+ENV PATH="/opt/webengine-node/bin:${PATH}"
+
+# Unqualified builds keep producing exactly the image they always did.
+FROM linux-base AS default

@@ -11,7 +11,10 @@ service list, remote text are plain HTTPS), so the auth delegate is dead weight
 from __future__ import annotations
 
 import re
+import subprocess
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 RECIPE = ROOT / "recipes" / "linux" / "qt6.sh"
@@ -53,3 +56,36 @@ def test_build_sh_builds_qt6() -> None:
     match = re.search(r"^all=\((.*)\)$", BUILD.read_text(), re.M)
     assert match, "build.sh must list the default tools"
     assert "qt6" in match[1].split()
+
+
+CI_BUILD = ROOT / "recipes" / "linux" / "ci-build.sh"
+
+
+def run_check(webengine: str | None, *argv: str) -> subprocess.CompletedProcess[bytes]:
+    # env(1) sets or unsets QT_WEBENGINE, so no test code touches a mapping.
+    prefix = ["env", "-u", "QT_WEBENGINE"] if webengine is None else ["env", f"QT_WEBENGINE={webengine}"]
+    return subprocess.run(
+        [*prefix, "bash", str(CI_BUILD), "check", *argv],
+        capture_output=True,
+        check=False,
+    )
+
+
+@pytest.mark.parametrize(
+    ("webengine", "argv", "expected"),
+    [
+        (None, ("qt6", "6.11.1"), 0),
+        (None, ("qt6", "6.11.1", "webengine-test"), 1),
+        ("1", ("qt6", "6.11.1", "webengine-test"), 0),
+        ("1", ("qt6", "6.11.1", "webengine"), 0),
+        ("2", ("qt6", "6.11.1", "webengine-test"), 1),
+        ("1", ("qt6", "6.11.1"), 1),
+        ("1", ("qt6", "6.11.1", "testlib"), 1),
+        ("1", ("qt6", "6.11.1", "webengine;rm -rf x"), 1),
+        ("1", ("ffmpeg", "8.1.2", "webengine-test"), 1),
+    ],
+)
+def test_ci_build_check_webengine_gate(webengine: str | None, argv: tuple[str, ...], expected: int) -> None:
+    # check mode exits before any Docker use, so this needs no daemon.
+    result = run_check(webengine, *argv)
+    assert result.returncode == expected, result.stderr.decode()

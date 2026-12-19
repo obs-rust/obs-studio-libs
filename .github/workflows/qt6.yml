@@ -29,6 +29,11 @@ on:
       label:
         description: Optional build label for every asset of this run, e.g. testlib (required to rebuild a published platform)
         required: false
+      webengine:
+        description: Experimental Linux artifact only; use platforms linux and label webengine[-suffix]
+        type: boolean
+        default: false
+        required: true
 permissions:
   contents: read
 concurrency:
@@ -37,7 +42,7 @@ concurrency:
 jobs:
   build:
     name: Qt ${{ inputs.qt_version }} (${{ matrix.name }})
-    if: inputs.platforms != 'linux'
+    if: inputs.platforms != 'linux' && !inputs.webengine
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -130,7 +135,7 @@ jobs:
 
   build-linux:
     name: Qt ${{ inputs.qt_version }} (linux-x86_64)
-    if: inputs.platforms != 'windows-macos'
+    if: inputs.platforms != 'windows-macos' || inputs.webengine
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:
@@ -138,10 +143,19 @@ jobs:
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+      - name: Validate experimental inputs
+        if: inputs.webengine
+        shell: bash
+        env:
+          PLATFORMS: ${{ inputs.platforms }}
+        run: |
+          [[ "$PLATFORMS" == linux ]] ||
+            { echo "::error::webengine is an experimental Linux artifact: set platforms to linux"; exit 1; }
       - name: Build and pack
         env:
           QT_VERSION: ${{ inputs.qt_version }}
           LABEL: ${{ inputs.label }}
+          QT_WEBENGINE: ${{ inputs.webengine && '1' || '0' }}
         run: bash recipes/linux/ci-build.sh build qt6 "$QT_VERSION" "$LABEL" .
       - name: Record provenance
         run: |
@@ -162,7 +176,7 @@ jobs:
     name: Publish
     needs: [build, build-linux]
     # One of the build jobs is skipped when only some platforms are built.
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') }}
+    if: ${{ !inputs.webengine && !cancelled() && !contains(needs.*.result, 'failure') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
